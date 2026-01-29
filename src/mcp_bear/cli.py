@@ -13,6 +13,7 @@ import sys
 import tarfile
 from logging import Logger
 from pathlib import Path
+import os
 
 import requests
 import rich_click as click
@@ -27,6 +28,11 @@ def generate_file_suffix(length: int = 6) -> str:
 
 
 def init_forwarder(logger: Logger) -> None:
+    # Skip xFwder initialization in non-macOS environments for testing
+    if sys.platform != "darwin":
+        logger.info("Skipping xFwder initialization on non-macOS platform")
+        return
+
     forwarder_dir = Path.home().joinpath("Library", "Application Support", "xfwder")
     forwarder = forwarder_dir.joinpath("xFwder.app")
     if not forwarder.exists():
@@ -53,6 +59,7 @@ def init_forwarder(logger: Logger) -> None:
 @click.version_option()
 def main(token: str) -> None:
     """A MCP server for interacting with Bear note-taking software."""
+    # Force output to stderr so JSON-RPC can use stdout
     logging.basicConfig(
         level=logging.INFO,
         format="%(levelname)s: %(message)s",
@@ -67,15 +74,35 @@ def main(token: str) -> None:
         init_forwarder(logger)
     except HTTPError as e:
         logger.error("Failed to initialize XFwder", exc_info=e)
-        sys.exit(1)
+        # Don't exit on non-macOS platforms
+        if sys.platform == "darwin":
+            sys.exit(1)
+        else:
+            logger.warning("Continuing without xFwder on non-macOS platform")
 
     logger.info("Preparing a UDS")
     while True:
         uds = Path("/tmp").joinpath(f"mcp-bear-{generate_file_suffix()}.sock")
         if not uds.exists():
             break
+    
+    logger.info(f"Creating MCP server with UDS: {uds}")
     mcp = server(token, uds)
 
     logger.info("Starting MCP server (Press CTRL+D to quit)")
-    mcp.run()
+    
+    # Check if stdin is available for stdin/stdout communication
+    if sys.stdin.isatty():
+        logger.info("Running in interactive mode (TTY)")
+    else:
+        logger.info("Running in non-interactive mode (pipe)")
+    
+    try:
+        mcp.run()
+    except KeyboardInterrupt:
+        logger.info("Server interrupted by user")
+    except Exception as e:
+        logger.error(f"Server error: {e}", exc_info=True)
+        raise
+    
     logger.info("MCP server stopped")

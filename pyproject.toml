@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 requires = [ "hatchling" ]
 
 [project]
-name = "mcp-bear"
+name = "iflow-mcp_jkawamoto_mcp-bear"
 version = "0.5.2"
 description = "A MCP server for interacting with Bear note-taking software."
 readme = "README.md"
